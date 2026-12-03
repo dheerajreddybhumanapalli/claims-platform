@@ -7,10 +7,22 @@
 [![Python](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-passing-brightgreen.svg)](tests/)
+[![CI](https://github.com/dheerajreddybhumanapalli/claims-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/dheerajreddybhumanapalli/claims-platform/actions/workflows/ci.yml)
 [![AWS Ready](https://img.shields.io/badge/AWS-ready-FF9900.svg)](infra/README.md)
 
 </div>
+
+---
+
+## Screenshots
+
+| Intake dashboard | Claim detail |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Claim detail](docs/screenshots/claim-detail.png) |
+
+| Interactive API docs (OpenAPI 3.1) |
+|---|
+| ![API docs](docs/screenshots/api-docs.png) |
 
 ---
 
@@ -58,7 +70,7 @@ entire reason this project is structured as ports-and-adapters rather than a mon
 Requires **Python 3.12** and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/your-org/claims-platform.git
+git clone https://github.com/dheerajreddybhumanapalli/claims-platform.git
 cd claims-platform
 
 uv sync                      # creates .venv, installs everything
@@ -178,11 +190,13 @@ locally with no configuration at all.
 
 | Document | Contents |
 |---|---|
+| [`docs/REVIEWERS.md`](docs/REVIEWERS.md) | **Start here** — 5-minute evaluation guide |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | design, ports-and-adapters, data model, AWS mapping |
 | [`docs/API.md`](docs/API.md) | every endpoint with request/response examples |
 | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | setup, testing, adding an adapter |
 | [`infra/README.md`](infra/README.md) | AWS deployment mapping and Step Functions ASL |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | what is real today vs. planned next |
+| [`docs/GITHUB-SETUP.md`](docs/GITHUB-SETUP.md) | repo description, topics, social preview |
 
 ---
 
