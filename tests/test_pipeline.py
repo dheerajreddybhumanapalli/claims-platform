@@ -1,5 +1,4 @@
 from sqlalchemy import create_engine, select
-from sqlalchemy.pool import StaticPool
 
 from claims.db import Base, make_session_factory
 from claims.models import Claim, ClaimImage, ProcessingJob
@@ -11,11 +10,12 @@ from claims.vision.mock import MockDetector
 
 
 def _wire(tmp_path):
-    # StaticPool: one shared connection so the worker thread sees the same in-memory DB.
+    # File-backed SQLite (not in-memory + StaticPool): the worker thread opens its
+    # own connection instead of sharing one with the caller, so it cannot read a
+    # stale pre-commit snapshot of the claim's images.
     engine = create_engine(
-        "sqlite://",
+        f"sqlite:///{tmp_path / 'pipeline.db'}",
         connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
     )
     Base.metadata.create_all(engine)
     factory = make_session_factory(engine)

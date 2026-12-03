@@ -5,7 +5,6 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import create_engine
-from sqlalchemy.pool import StaticPool
 
 from claims.api.main import create_app
 from claims.db import Base, make_session_factory
@@ -18,11 +17,12 @@ from claims.vision.mock import MockDetector
 
 @pytest.fixture
 def client(tmp_path):
-    # StaticPool: one shared connection so every thread sees the same in-memory DB.
+    # File-backed SQLite (not in-memory + StaticPool): each thread opens its own
+    # connection, so the request thread and the worker thread cannot race on a
+    # single shared connection and read a pre-commit snapshot.
     engine = create_engine(
-        "sqlite://",
+        f"sqlite:///{tmp_path / 'test.db'}",
         connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
     )
     Base.metadata.create_all(engine)
     factory = make_session_factory(engine)
