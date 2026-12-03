@@ -1,0 +1,179 @@
+import io
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
+
+from claims.api.main import create_app
+from claims.db import Base, make_session_factory
+from claims.nlp.extractive import ExtractiveSummarizer
+from claims.pipeline.local import LocalWorkflow
+from claims.queue.memory import InMemoryQueue
+from claims.storage.local import LocalBlobStore
+from claims.vision.mock import MockDetector
+
+
+@pytest.fixture
+def client(tmp_path):
+    # StaticPool: one shared connection so every thread sees the same in-memory DB.
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    factory = make_session_factory(engine)
+    store = LocalBlobStore(root=tmp_path)
+    queue = InMemoryQueue()
+    wf = LocalWorkflow(
+        session_factory=factory,
+        store=store,
+        detector=MockDetector(),
+        summarizer=ExtractiveSummarizer(),
+        queue=queue,
+    )
+    app = create_app(session_factory=factory, store=store, workflow=wf, queue=queue)
+    with TestClient(app) as c:
+        yield c
+    wf.stop()
+
+
+def _jpg():
+    buf = io.BytesIO()
+    Image.new("RGB", (640, 480), "white").save(buf, format="JPEG")
+    buf.seek(0)
+    return buf
+
+
+def _payload(number="CLM-200"):
+    return {
+        "claim_number": number,
+        "claimant_name": "A",
+        "policy_number": "P",
+        "loss_type": "hail",
+        "incident_date": "2026-04-04",
+    }
+
+
+def test_health(client):
+    r = client.get("/healthz")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok"}
+
+
+def test_openapi_served(client):
+    r = client.get("/openapi.json")
+    assert r.status_code == 200
+    assert "/claims" in r.json()["paths"]
+
+
+def test_create_claim_with_image(client):
+    r = client.post(
+        "/claims",
+        data=_payload("CLM-200"),
+        files={"images": ("a.jpg", _jpg(), "image/jpeg")},
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["claim_number"] == "CLM-200"
+    assert body["status"] == "received"
+    assert len(body["images"]) == 1
+
+
+def test_create_claim_without_image(client):
+    r = client.post("/claims", data=_payload("CLM-204"))
+    assert r.status_code == 201
+    assert r.json()["images"] == []
+
+
+def test_duplicate_claim_number_rejected(client):
+    data = _payload("CLM-203")
+    first = client.post("/claims", data=data, files={"images": ("a.jpg", _jpg(), "image/jpeg")})
+    assert first.status_code == 201
+    second = client.post("/claims", data=data, files={"images": ("a.jpg", _jpg(), "image/jpeg")})
+    assert second.status_code == 409
+
+
+def test_process_then_read(client):
+    cid = client.post(
+        "/claims",
+        data=_payload("CLM-201"),
+        files={"images": ("a.jpg", _jpg(), "image/jpeg")},
+    ).json()["id"]
+
+    r = client.post(f"/claims/{cid}/process")
+    assert r.status_code == 202
+    assert r.json()["accepted"] is True
+
+    detail = {}
+    for _ in range(60):
+        detail = client.get(f"/claims/{cid}").json()
+        if detail["status"] in {"assessed", "failed"}:
+            break
+        time.sleep(0.05)
+
+    assert detail["status"] == "assessed"
+    assert len(detail["detections"]) == 4  # MockDetector -> 4 tiles at 640x480
+    assert detail["summary"]["summary_text"].startswith("Claim CLM-201")
+    assert detail["risk_score"] == 0.5
+
+
+def test_status_endpoint_reports_job(client):
+    cid = client.post(
+        "/claims",
+        data=_payload("CLM-205"),
+        files={"images": ("a.jpg", _jpg(), "image/jpeg")},
+    ).json()["id"]
+    client.post(f"/claims/{cid}/process")
+
+    body = {}
+    for _ in range(60):
+        body = client.get(f"/claims/{cid}/status").json()
+        if body["status"] in {"assessed", "failed"}:
+            break
+        time.sleep(0.05)
+
+    assert body["status"] == "assessed"
+    assert body["job"]["state"] == "succeeded"
+
+
+def test_list_claims(client):
+    client.post(
+        "/claims",
+        data=_payload("CLM-202"),
+        files={"images": ("a.jpg", _jpg(), "image/jpeg")},
+    )
+    r = client.get("/claims")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] >= 1
+    assert any(c["claim_number"] == "CLM-202" for c in body["items"])
+
+
+def test_get_missing_claim_404(client):
+    assert client.get("/claims/nope").status_code == 404
+    assert client.post("/claims/nope/process").status_code == 404
+    assert client.get("/claims/nope/status").status_code == 404
+
+
+def test_index_page_renders(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "Claims Platform" in r.text
+
+
+def test_claim_image_served(client):
+    cid = client.post(
+        "/claims",
+        data=_payload("CLM-206"),
+        files={"images": ("a.jpg", _jpg(), "image/jpeg")},
+    ).json()["id"]
+    image_id = client.get(f"/claims/{cid}").json()["images"][0]["id"]
+
+    r = client.get(f"/claims/{cid}/images/{image_id}")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("image/")
+    assert len(r.content) > 100
