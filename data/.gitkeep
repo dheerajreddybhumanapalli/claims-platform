@@ -1,0 +1,2 @@
+# Keeps the directory in git while runtime data stays ignored.
+# Local databases, uploads and the CLIP model cache all live under data/.
