@@ -1,0 +1,50 @@
+{
+  "Comment": "Claims assessment pipeline - mirrors LocalWorkflow.run_claim step order",
+  "StartAt": "ParseClaim",
+  "States": {
+    "ParseClaim": {
+      "Type": "Task",
+      "Comment": "Validate claim + load images from S3",
+      "Resource": "${ParseClaimLambdaArn}",
+      "TimeoutSeconds": 300,
+      "Next": "DetectDamage",
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Fail" }
+      ]
+    },
+    "DetectDamage": {
+      "Type": "Task",
+      "Comment": "Hybrid YOLO/tiling proposals + CLIP severity per region",
+      "Resource": "${DetectDamageLambdaArn}",
+      "TimeoutSeconds": 900,
+      "Next": "SummarizeClaim",
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Fail" }
+      ]
+    },
+    "SummarizeClaim": {
+      "Type": "Task",
+      "Comment": "Generate summary + reviewer report, set risk_score",
+      "Resource": "${SummarizeClaimLambdaArn}",
+      "TimeoutSeconds": 300,
+      "Next": "PersistResult",
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Fail" }
+      ]
+    },
+    "PersistResult": {
+      "Type": "Task",
+      "Comment": "Write detections/summary, set claim status=assessed",
+      "Resource": "${PersistResultLambdaArn}",
+      "TimeoutSeconds": 120,
+      "End": true
+    },
+    "Fail": {
+      "Type": "Task",
+      "Comment": "Record processing_jobs.state=failed with error text",
+      "Resource": "${FailLambdaArn}",
+      "TimeoutSeconds": 120,
+      "End": true
+    }
+  }
+}
