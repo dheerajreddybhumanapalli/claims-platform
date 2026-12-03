@@ -206,12 +206,16 @@ This repository is a **production-shaped reference implementation**, not a claim
 production benchmarks. Specifically:
 
 - Damage detection uses **CLIP zero-shot severity** (real inference, untrained proxy) plus
-  **tiling proposals** by default. COCO-pretrained YOLOv8 cannot recognise roof or window
-  damage, so YOLO is opt-in and requires fine-tuned weights — `scripts/train_yolo.py` is the
-  path to that, and no accuracy number is claimed until it has been run on a labelled set.
+  **tiling proposals** by default. The screenshots in this README are real CLIP output —
+  `hybrid(TilingProposer+ClipSeverityScorer)` at 0.89–0.92 confidence — not mock data.
+  COCO-pretrained YOLOv8 cannot recognise roof or window damage, so YOLO is opt-in and
+  requires fine-tuned weights — `scripts/train_yolo.py` is the path to that, and no accuracy
+  number is claimed until it has been run on a labelled set.
 - The AWS adapters are **fully implemented and moto-tested**, but were not executed against a
   live AWS account in this repository.
 - Local persistence is SQLite; the RDS PostgreSQL path is a connection-string change.
+- The demo photo is synthetic (generated placeholder), so the detections are real inference
+  on a non-photographic image — included to show the pipeline, not to demonstrate accuracy.
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the phase-2 list.
 
