@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Claims Platform</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { color-scheme: dark; }
+    body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; margin: 0;
+           background: #0f172a; color: #e2e8f0; }
+    header { padding: 14px 24px; background: #111827; border-bottom: 1px solid #1f2937;
+             display: flex; align-items: baseline; gap: 12px; }
+    header h1 { margin: 0; font-size: 17px; }
+    header span { font-size: 12px; color: #64748b; }
+    main { padding: 24px; display: grid; grid-template-columns: 380px 1fr; gap: 24px;
+           align-items: start; }
+    form, section { background: #111827; border: 1px solid #1f2937; border-radius: 10px;
+                    padding: 16px; }
+    h2 { margin-top: 0; font-size: 15px; }
+    label { display: block; font-size: 12px; color: #94a3b8; margin: 8px 0 4px; }
+    input, select, textarea { width: 100%; box-sizing: border-box; padding: 8px;
+      border-radius: 6px; border: 1px solid #334155; background: #0b1220; color: #e2e8f0;
+      font: inherit; }
+    button { margin-top: 12px; padding: 9px 14px; border: 0; border-radius: 6px;
+      background: #2563eb; color: white; font-weight: 600; cursor: pointer; font: inherit; }
+    button:hover { background: #1d4ed8; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #1f2937; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #1f2937; }
+    .s-assessed { background: #14532d; color: #bbf7d0; }
+    .s-failed { background: #7f1d1d; color: #fecaca; }
+    .s-processing { background: #78350f; color: #fde68a; }
+    pre { white-space: pre-wrap; word-break: break-word; background: #0b1220; padding: 12px;
+          border-radius: 8px; font-size: 13px; color: #cbd5e1; }
+    .muted { color: #64748b; font-size: 13px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+    figure { margin: 0; background: #0b1220; border: 1px solid #1f2937; border-radius: 8px;
+             overflow: hidden; }
+    figure img { width: 100%; display: block; }
+    figcaption { font-size: 11px; color: #64748b; padding: 4px 6px; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Claims Platform</h1>
+  <span>AI damage assessment &middot; hybrid YOLOv8 + ViT</span>
+</header>
+<main>
+  <form id="f">
+    <h2>New claim</h2>
+    <label>Claim number</label><input name="claim_number" required placeholder="CLM-1001" />
+    <label>Claimant</label><input name="claimant_name" required placeholder="Jane Doe" />
+    <label>Policy number</label><input name="policy_number" required placeholder="P-88" />
+    <label>Loss type</label>
+    <select name="loss_type">
+      <option>hail</option><option>wind</option><option>fire</option>
+      <option>water</option><option>theft</option><option>collision</option>
+    </select>
+    <label>Incident date</label><input name="incident_date" type="date" required />
+    <label>Adjuster notes</label>
+    <textarea name="adjuster_notes" rows="3"
+      placeholder="Roof hail hits, two windows cracked on the north face."></textarea>
+    <label>Photos</label><input name="images" type="file" accept="image/*" multiple />
+    <button type="submit">Create claim</button>
+    <p id="msg" class="muted"></p>
+  </form>
+  <section>
+    <h2>Claims</h2>
+    <table id="t">
+      <thead><tr><th>Claim</th><th>Claimant</th><th>Status</th><th>Risk</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div id="detail"></div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
