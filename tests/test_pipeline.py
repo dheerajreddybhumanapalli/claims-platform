@@ -116,10 +116,40 @@ def test_pipeline_routes_empty_evidence_to_review(tmp_path):
 
     with factory() as s:
         got = s.get(Claim, cid)
-        assert got.status == "assessed"
+        assert got.status == "needs_review"
         assert got.findings == []
         assert got.summary.recommendation == "review"
         assert got.summary.fraud_risk == "medium"
+
+
+def test_pipeline_routes_high_fraud_risk_to_review(tmp_path):
+    factory, store, wf = _wire(tmp_path)
+    cid = _new_claim(factory, "CLM-107", notes="No damage found, cosmetic only.")
+    key = store.put(f"claims/{cid}/0.jpg", _jpg_bytes(), content_type="image/jpeg")
+    _add_image(factory, cid, key)
+
+    wf.run_claim(cid)
+
+    with factory() as s:
+        got = s.get(Claim, cid)
+        assert got.status == "needs_review"
+        assert got.summary.recommendation == "escalate"
+        assert got.fraud_risk == "high"
+
+
+def test_pipeline_routes_low_confidence_decision_to_review(tmp_path):
+    factory, store, wf = _wire(tmp_path)
+    cid = _new_claim(factory, "CLM-108", notes="")
+    key = store.put(f"claims/{cid}/0.jpg", _jpg_bytes(), content_type="image/jpeg")
+    _add_image(factory, cid, key)
+
+    wf.run_claim(cid)
+
+    with factory() as s:
+        got = s.get(Claim, cid)
+        # Missing adjuster notes drop decision confidence below the threshold.
+        assert got.status == "needs_review"
+        assert got.summary.confidence < 0.75
 
 
 def test_pipeline_marks_failed_on_bad_image(tmp_path):

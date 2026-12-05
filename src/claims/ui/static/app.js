@@ -88,7 +88,16 @@ async function open(id) {
       <h3 style="font-size:14px">Fraud signals</h3>
       <ul class="muted">${signals || "<li>No fraud indicators.</li>"}</ul>
       <h3 style="font-size:14px">Reviewer report</h3>
-      <pre>${esc(c.summary.reviewer_report)}</pre>` : ""}`;
+      <pre>${esc(c.summary.reviewer_report)}</pre>` : ""}
+    ${["needs_review", "assessed"].includes(c.status) ? `
+      <h3 style="font-size:14px">Human review</h3>
+      <input id="reviewer" placeholder="Adjuster name" />
+      <div>
+        <button type="button" data-decision="approve">Approve</button>
+        <button type="button" data-decision="deny">Deny</button>
+        <button type="button" data-decision="escalate">Escalate</button>
+      </div>` : ""}
+    ${c.reviewed_by ? `<p class="muted">Reviewed by ${esc(c.reviewed_by)}${c.review_notes ? ": " + esc(c.review_notes) : ""}</p>` : ""}`;
 
   const proc = document.querySelector("#proc");
   if (proc) {
@@ -97,6 +106,30 @@ async function open(id) {
       proc.textContent = "Processing…";
       await fetch(`/claims/${id}/process`, { method: "POST" });
       setTimeout(() => { open(id); refresh(); }, 1200);
+    };
+  }
+
+  for (const button of document.querySelectorAll("[data-decision]")) {
+    button.onclick = async () => {
+      const reviewer = document.querySelector("#reviewer").value.trim();
+      if (!reviewer) {
+        msg.textContent = "Enter the reviewing adjuster's name first.";
+        return;
+      }
+      button.disabled = true;
+      const res = await fetch(`/claims/${id}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: button.dataset.decision, reviewer, notes: "" }),
+      });
+      if (!res.ok) {
+        button.disabled = false;
+        msg.textContent = "Review failed: " + (await res.text());
+        return;
+      }
+      msg.textContent = `Claim ${c.claim_number} marked ${button.dataset.decision === "deny" ? "denied" : button.dataset.decision === "approve" ? "approved" : "escalated"}.`;
+      open(id);
+      refresh();
     };
   }
 }

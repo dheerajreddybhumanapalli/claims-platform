@@ -39,4 +39,5 @@ def build_workflow(settings, *, session_factory, store, assessor, adjudicator, q
         assessor=assessor,
         adjudicator=adjudicator,
         queue=queue,
+        review_confidence=settings.review_confidence,
     )

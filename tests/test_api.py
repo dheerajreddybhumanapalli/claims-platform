@@ -176,6 +176,80 @@ def test_get_missing_claim_404(client):
     assert client.get("/claims/nope/status").status_code == 404
 
 
+def test_review_approved_by_adjuster(client):
+    data = _payload("CLM-210")
+    data["adjuster_notes"] = ""
+    cid = client.post(
+        "/claims",
+        data=data,
+        files={"images": ("a.jpg", _jpg(), "image/jpeg")},
+    ).json()["id"]
+    client.post(f"/claims/{cid}/process")
+    for _ in range(60):
+        if client.get(f"/claims/{cid}").json()["status"] == "needs_review":
+            break
+        time.sleep(0.05)
+
+    r = client.post(
+        f"/claims/{cid}/review",
+        json={"decision": "approve", "reviewer": "Dana", "notes": "Photos match."},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "approved"
+    assert body["reviewed_by"] == "Dana"
+    assert body["review_notes"] == "Photos match."
+    assert body["reviewed_at"]
+
+
+def test_review_requires_known_decision(client):
+    cid = client.post("/claims", data=_payload("CLM-211")).json()["id"]
+    r = client.post(
+        f"/claims/{cid}/review",
+        json={"decision": "maybe", "reviewer": "Dana"},
+    )
+    assert r.status_code == 422
+
+
+def test_review_missing_claim_404(client):
+    r = client.post(
+        "/claims/nope/review",
+        json={"decision": "approve", "reviewer": "Dana"},
+    )
+    assert r.status_code == 404
+
+
+def test_review_twice_conflicts(client):
+    cid = client.post(
+        "/claims",
+        data=_payload("CLM-212"),
+        files={"images": ("a.jpg", _jpg(), "image/jpeg")},
+    ).json()["id"]
+    client.post(f"/claims/{cid}/process")
+    for _ in range(60):
+        if client.get(f"/claims/{cid}").json()["status"] == "assessed":
+            break
+        time.sleep(0.05)
+
+    first = client.post(
+        f"/claims/{cid}/review",
+        json={"decision": "deny", "reviewer": "Dana"},
+    )
+    assert first.status_code == 200
+    second = client.post(
+        f"/claims/{cid}/review",
+        json={"decision": "approve", "reviewer": "Dana"},
+    )
+    assert second.status_code == 409
+
+
+def test_list_filter_by_status(client):
+    client.post("/claims", data=_payload("CLM-213"))
+    r = client.get("/claims", params={"status": "needs_review"})
+    assert r.status_code == 200
+    assert all(item["status"] == "needs_review" for item in r.json()["items"])
+
+
 def test_index_page_renders(client):
     r = client.get("/")
     assert r.status_code == 200
