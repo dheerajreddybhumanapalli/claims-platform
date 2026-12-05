@@ -7,12 +7,11 @@ from PIL import Image
 from sqlalchemy import create_engine
 
 from claims.api.main import create_app
+from claims.assessment.offline import OfflineClaimAdjudicator, OfflineDamageAssessor
 from claims.db import Base, make_session_factory
-from claims.nlp.extractive import ExtractiveSummarizer
 from claims.pipeline.local import LocalWorkflow
 from claims.queue.memory import InMemoryQueue
 from claims.storage.local import LocalBlobStore
-from claims.vision.mock import MockDetector
 
 
 @pytest.fixture
@@ -31,8 +30,8 @@ def client(tmp_path):
     wf = LocalWorkflow(
         session_factory=factory,
         store=store,
-        detector=MockDetector(),
-        summarizer=ExtractiveSummarizer(),
+        assessor=OfflineDamageAssessor(),
+        adjudicator=OfflineClaimAdjudicator(),
         queue=queue,
     )
     app = create_app(session_factory=factory, store=store, workflow=wf, queue=queue)
@@ -55,6 +54,7 @@ def _payload(number="CLM-200"):
         "policy_number": "P",
         "loss_type": "hail",
         "incident_date": "2026-04-04",
+        "adjuster_notes": "Hail hits across the roof and gutters.",
     }
 
 
@@ -80,7 +80,18 @@ def test_create_claim_with_image(client):
     body = r.json()
     assert body["claim_number"] == "CLM-200"
     assert body["status"] == "received"
+    assert body["fraud_risk"] is None
     assert len(body["images"]) == 1
+
+
+def test_create_claim_with_pdf(client):
+    r = client.post(
+        "/claims",
+        data=_payload("CLM-207"),
+        files={"images": ("report.pdf", io.BytesIO(b"%PDF-1.7 fake"), "application/pdf")},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["images"][0]["content_type"] == "application/pdf"
 
 
 def test_create_claim_without_image(client):
@@ -111,14 +122,20 @@ def test_process_then_read(client):
     detail = {}
     for _ in range(60):
         detail = client.get(f"/claims/{cid}").json()
-        if detail["status"] in {"assessed", "failed"}:
+        if detail["status"] in {"assessed", "failed", "needs_review"}:
             break
         time.sleep(0.05)
 
     assert detail["status"] == "assessed"
-    assert len(detail["detections"]) == 4  # MockDetector -> 4 tiles at 640x480
+    assert len(detail["findings"]) == 3
+    assert detail["findings"][0]["part"] == "roof"
+    assert detail["findings"][0]["repair_cost_high"] > 0
     assert detail["summary"]["summary_text"].startswith("Claim CLM-201")
+    assert detail["summary"]["recommendation"] == "approve"
+    assert detail["fraud_risk"] == "low"
     assert detail["risk_score"] == 0.5
+    assert detail["estimated_cost_low"] == 1010.0
+    assert detail["assessment_confidence"] == 0.88
 
 
 def test_status_endpoint_reports_job(client):
@@ -132,7 +149,7 @@ def test_status_endpoint_reports_job(client):
     body = {}
     for _ in range(60):
         body = client.get(f"/claims/{cid}/status").json()
-        if body["status"] in {"assessed", "failed"}:
+        if body["status"] in {"assessed", "failed", "needs_review"}:
             break
         time.sleep(0.05)
 

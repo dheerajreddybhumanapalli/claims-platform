@@ -1,7 +1,7 @@
 [project]
 name = "claims-platform"
 version = "0.1.0"
-description = "AI-powered claims assessment platform: hybrid YOLOv8 + ViT damage detection, LLM claim summaries, and an AWS-ready serverless pipeline."
+description = "Two-stage MLLM + LLM claims assessment on Amazon Bedrock: structured damage findings, fraud cross-checks, and a serverless pipeline."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { text = "MIT" }
@@ -10,14 +10,16 @@ keywords = [
     "claims",
     "insurance",
     "fastapi",
-    "computer-vision",
-    "yolo",
-    "vit",
-    "clip",
+    "bedrock",
+    "mllm",
     "llm",
+    "pydantic",
+    "structured-outputs",
+    "human-in-the-loop",
+    "llm-evals",
     "aws",
-    "sagemaker",
     "step-functions",
+    "serverless",
     "mlops",
 ]
 classifiers = [
@@ -37,13 +39,8 @@ dependencies = [
   "pydantic-settings>=2.3",
   "python-multipart>=0.0.9",
   "jinja2>=3.1",
-  "boto3>=1.34",
-  "ultralytics>=8.3",
-  "torch>=2.5",
-  "torchvision>=0.20",
-  "transformers>=4.44,<6",
+  "boto3>=1.35",
   "pillow>=10.3",
-  "numpy>=1.26",
   "httpx>=0.27",
 ]
 
@@ -52,9 +49,9 @@ dev = ["pytest>=8.2", "moto[s3,sqs]>=5.0", "ruff>=0.6"]
 aws = ["psycopg[binary]>=3.1"]
 
 [project.urls]
-Homepage = "https://github.com/your-org/claims-platform"
-Repository = "https://github.com/your-org/claims-platform"
-Issues = "https://github.com/your-org/claims-platform/issues"
+Homepage = "https://github.com/dheerajreddybhumanapalli/claims-platform"
+Repository = "https://github.com/dheerajreddybhumanapalli/claims-platform"
+Issues = "https://github.com/dheerajreddybhumanapalli/claims-platform/issues"
 
 [dependency-groups]
 dev = ["pytest>=8.2", "moto[s3,sqs]>=5.0", "ruff>=0.6"]
@@ -70,7 +67,7 @@ packages = ["src/claims"]
 testpaths = ["tests"]
 addopts = "-q"
 pythonpath = ["src"]
-markers = ["slow: downloads models or runs real inference"]
+markers = ["live: calls Amazon Bedrock; needs credentials and model access"]
 
 [tool.ruff]
 line-length = 100
