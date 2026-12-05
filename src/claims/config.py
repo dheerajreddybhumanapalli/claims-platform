@@ -3,6 +3,7 @@
 All settings are environment-driven with the ``CLAIM_`` prefix (see ``.env.example``).
 The ``*_BACKEND`` fields are the ports-and-adapters switches: flipping one value
 swaps a local in-process adapter for its AWS counterpart without touching call sites.
+The default is fully offline: no AWS account, no model access request, no network.
 """
 
 from functools import lru_cache
@@ -17,21 +18,17 @@ class Settings(BaseSettings):
     backend: str = "local"  # local | aws  (blob store)
     queue_backend: str = "memory"  # memory | sqs
     workflow_backend: str = "local"  # local | stepfunctions
-    summary_backend: str = "extractive"  # extractive | openai
-    vision_backend: str = "hybrid"  # hybrid | mock
+    assessment_backend: str = "offline"  # offline | bedrock (stage 1 MLLM)
+    adjudicator_backend: str = "offline"  # offline | bedrock (stage 2 LLM)
 
     # --- storage -----------------------------------------------------------
     database_url: str = "sqlite:///data/claims.db"
     upload_dir: str = "data/uploads"
-    model_dir: str = "models"
 
-    # --- vision ------------------------------------------------------------
-    yolo_weights: str = ""  # empty -> deterministic tiling proposer
-    clip_model: str = "openai/clip-vit-base-patch32"
-    detection_conf: float = 0.25
-
-    # --- nlp ---------------------------------------------------------------
-    openai_api_key: str = ""
+    # --- bedrock -----------------------------------------------------------
+    mllm_model_id: str = "us.anthropic.claude-sonnet-4-20250514-v1:0"
+    llm_model_id: str = "us.anthropic.claude-sonnet-4-20250514-v1:0"
+    bedrock_max_tokens: int = 4096
 
     # --- aws ---------------------------------------------------------------
     aws_region: str = "us-east-1"

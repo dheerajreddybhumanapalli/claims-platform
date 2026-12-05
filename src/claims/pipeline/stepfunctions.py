@@ -24,7 +24,7 @@ class StepFunctionsWorkflow:
         return resp["executionArn"]
 
 
-def build_workflow(settings, *, session_factory, store, detector, summarizer, queue):
+def build_workflow(settings, *, session_factory, store, assessor, adjudicator, queue):
     """Pick the adapter named by ``settings.workflow_backend``."""
     if settings.workflow_backend == "stepfunctions":
         return StepFunctionsWorkflow(
@@ -36,7 +36,7 @@ def build_workflow(settings, *, session_factory, store, detector, summarizer, qu
     return LocalWorkflow(
         session_factory=session_factory,
         store=store,
-        detector=detector,
-        summarizer=summarizer,
+        assessor=assessor,
+        adjudicator=adjudicator,
         queue=queue,
     )
