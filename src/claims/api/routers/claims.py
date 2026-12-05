@@ -1,15 +1,20 @@
 """Claim REST endpoints."""
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select
 
 from ...models import Claim, ClaimImage, ProcessingJob
-from ...schemas import ClaimDetail, ClaimList, ClaimOut
+from ...schemas import ClaimDetail, ClaimList, ClaimOut, ReviewRequest
 from ..deps import get_container
 
 router = APIRouter(prefix="/claims", tags=["claims"])
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 @router.post("", response_model=ClaimOut, status_code=201)
@@ -62,9 +67,12 @@ async def create_claim(
 
 
 @router.get("", response_model=ClaimList)
-def list_claims(c=Depends(get_container)):
+def list_claims(status: str | None = None, c=Depends(get_container)):
     with c["session_factory"]() as s:
-        rows = s.execute(select(Claim).order_by(Claim.created_at.desc())).scalars().all()
+        stmt = select(Claim).order_by(Claim.created_at.desc())
+        if status:
+            stmt = stmt.where(Claim.status == status)
+        rows = s.execute(stmt).scalars().all()
         return ClaimList(items=[ClaimOut.model_validate(r) for r in rows], total=len(rows))
 
 
@@ -98,6 +106,28 @@ def process_claim(claim_id: str, c=Depends(get_container)):
             raise HTTPException(status_code=404, detail="claim not found")
     execution = c["workflow"].start(claim_id)
     return {"accepted": True, "execution": execution}
+
+
+@router.post("/{claim_id}/review", response_model=ClaimDetail)
+def review_claim(claim_id: str, payload: ReviewRequest, c=Depends(get_container)):
+    """Record a human adjuster's decision on a claim that was routed for review."""
+    status_by_decision = {"approve": "approved", "deny": "denied", "escalate": "escalated"}
+    with c["session_factory"]() as s:
+        claim = s.get(Claim, claim_id)
+        if claim is None:
+            raise HTTPException(status_code=404, detail="claim not found")
+        if claim.status not in {"needs_review", "assessed"}:
+            raise HTTPException(
+                status_code=409,
+                detail=f"claim status {claim.status!r} cannot be reviewed",
+            )
+        claim.status = status_by_decision[payload.decision]
+        claim.reviewed_by = payload.reviewer
+        claim.reviewed_at = _now()
+        claim.review_notes = payload.notes
+        s.commit()
+        s.refresh(claim)
+        return ClaimDetail.model_validate(claim)
 
 
 @router.get("/{claim_id}/status")

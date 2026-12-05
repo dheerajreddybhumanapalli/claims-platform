@@ -46,6 +46,9 @@ class Claim(Base):
     estimated_cost_low: Mapped[float | None] = mapped_column(Float, nullable=True)
     estimated_cost_high: Mapped[float | None] = mapped_column(Float, nullable=True)
     fraud_risk: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    reviewed_by: Mapped[str] = mapped_column(String(200), default="")
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     images: Mapped[list[ClaimImage]] = relationship(
@@ -73,6 +76,9 @@ class Claim(Base):
             "estimated_cost_low": self.estimated_cost_low,
             "estimated_cost_high": self.estimated_cost_high,
             "fraud_risk": self.fraud_risk,
+            "reviewed_by": self.reviewed_by,
+            "reviewed_at": self.reviewed_at,
+            "review_notes": self.review_notes,
         }
 
 
