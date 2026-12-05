@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     mllm_model_id: str = "us.anthropic.claude-sonnet-4-20250514-v1:0"
     llm_model_id: str = "us.anthropic.claude-sonnet-4-20250514-v1:0"
     bedrock_max_tokens: int = 4096
+    review_confidence: float = 0.75
 
     # --- aws ---------------------------------------------------------------
     aws_region: str = "us-east-1"

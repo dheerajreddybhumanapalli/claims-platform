@@ -1,5 +1,8 @@
 """Pydantic response schemas."""
 
+from datetime import datetime
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict
 
 
@@ -56,6 +59,9 @@ class ClaimOut(BaseModel):
     estimated_cost_low: float | None = None
     estimated_cost_high: float | None = None
     fraud_risk: str | None = None
+    reviewed_by: str = ""
+    reviewed_at: datetime | None = None
+    review_notes: str = ""
     images: list[ClaimImageOut] = []
 
 
@@ -67,3 +73,11 @@ class ClaimDetail(ClaimOut):
 class ClaimList(BaseModel):
     items: list[ClaimOut]
     total: int
+
+
+class ReviewRequest(BaseModel):
+    """A human adjuster's decision on a claim routed for review."""
+
+    decision: Literal["approve", "deny", "escalate"]
+    reviewer: str
+    notes: str = ""
