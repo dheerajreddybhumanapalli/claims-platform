@@ -11,12 +11,15 @@ from .steps import step_adjudicate, step_assess
 
 
 class LocalWorkflow:
-    def __init__(self, session_factory, store, assessor, adjudicator, queue):
+    def __init__(
+        self, session_factory, store, assessor, adjudicator, queue, review_confidence=0.75
+    ):
         self.session_factory = session_factory
         self.store = store
         self.assessor = assessor
         self.adjudicator = adjudicator
         self.queue = queue
+        self.review_confidence = review_confidence
         self._stop = threading.Event()
         self._worker: threading.Thread | None = None
 
@@ -41,9 +44,14 @@ class LocalWorkflow:
 
                 assessment = step_assess(session, claim, self.store, self.assessor)
                 session.refresh(claim)
-                step_adjudicate(session, claim, assessment, self.adjudicator)
+                step_adjudicate(
+                    session,
+                    claim,
+                    assessment,
+                    self.adjudicator,
+                    review_confidence=self.review_confidence,
+                )
 
-                claim.status = "assessed"
                 job.state = "succeeded"
                 job.error = ""
                 session.commit()

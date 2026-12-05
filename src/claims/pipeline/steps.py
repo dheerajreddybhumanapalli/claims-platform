@@ -9,6 +9,8 @@ from ..assessment.base import (
     ClaimDecision,
     DamageAssessment,
     DocumentPayload,
+    FraudRisk,
+    Recommendation,
 )
 from ..models import Claim, ClaimSummary, DamageFinding
 
@@ -59,9 +61,18 @@ def step_assess(session, claim: Claim, store, assessor) -> DamageAssessment:
 
 
 def step_adjudicate(
-    session, claim: Claim, assessment: DamageAssessment, adjudicator
+    session,
+    claim: Claim,
+    assessment: DamageAssessment,
+    adjudicator,
+    review_confidence: float = 0.75,
 ) -> ClaimDecision:
-    """Run the stage-2 LLM, persist the decision, and set the claim's fraud risk."""
+    """Run the stage-2 LLM, persist the decision, and route the claim.
+
+    A claim is auto-approved only when the model recommends approval, its decision
+    confidence clears ``review_confidence`` and fraud risk is not high. Everything
+    else is parked in ``needs_review`` for a human adjuster.
+    """
     decision = adjudicator.adjudicate(claim, assessment)
 
     summary = session.query(ClaimSummary).filter(ClaimSummary.claim_id == claim.id).one_or_none()
@@ -76,8 +87,13 @@ def step_adjudicate(
     summary.fraud_signals = [signal.model_dump(mode="json") for signal in decision.fraud_signals]
     summary.model = adjudicator.model
 
+    needs_review = (
+        decision.recommendation is not Recommendation.approve
+        or decision.fraud_risk is FraudRisk.high
+        or decision.confidence < review_confidence
+    )
     claim.fraud_risk = decision.fraud_risk.value
-    claim.status = "assessed"
+    claim.status = "needs_review" if needs_review else "assessed"
     session.commit()
     return decision
 
