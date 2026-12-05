@@ -15,11 +15,10 @@ Nothing in this directory is executed by the test suite or by `uv sync`.
 | `storage/local.py::LocalBlobStore` | `storage/s3.py::S3BlobStore` | Amazon S3 | `put_object`, `get_object`, `head_object`, `generate_presigned_url` |
 | `queue/memory.py::InMemoryQueue` | `queue/sqs.py::SqsQueue` | Amazon SQS | `send_message`, `receive_message`, `delete_message` |
 | `pipeline/local.py::LocalWorkflow` | `pipeline/stepfunctions.py::StepFunctionsWorkflow` | AWS Step Functions | `start_execution` |
-| `vision/hybrid.py::HybridDetector` (CPU) | *phase 2* `vision/sagemaker.py` | Amazon SageMaker | `sagemaker-runtime.invoke_endpoint` |
+| `assessment/offline.py::OfflineDamageAssessor` | `assessment/bedrock.py::BedrockDamageAssessor` | Amazon Bedrock | `bedrock-runtime.converse` (forced tool, MLLM) |
+| `assessment/offline.py::OfflineClaimAdjudicator` | `assessment/bedrock.py::BedrockClaimAdjudicator` | Amazon Bedrock | `bedrock-runtime.converse` (forced tool, LLM) |
 | `db.py` SQLite URL | `db.py` Postgres URL | Amazon RDS | SQLAlchemy connection string only |
 | stdout logging | CloudWatch Logs | Amazon CloudWatch | `put_log_events` / `awslogs` driver |
-| `scripts/train_yolo.py` | SageMaker Training Job | Amazon SageMaker | `create_training_job` |
-| none (v1) | Model Monitor | SageMaker + CloudWatch | `create_model_monitor_schedule` |
 
 ## 2. Configuration for AWS
 
@@ -27,11 +26,16 @@ Nothing in this directory is executed by the test suite or by `uv sync`.
 CLAIM_BACKEND=aws
 CLAIM_QUEUE_BACKEND=sqs
 CLAIM_WORKFLOW_BACKEND=stepfunctions
+CLAIM_ASSESSMENT_BACKEND=bedrock
+CLAIM_ADJUDICATOR_BACKEND=bedrock
 CLAIM_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/claims
 CLAIM_AWS_REGION=us-east-1
 CLAIM_S3_BUCKET=my-claims-bucket
 CLAIM_SQS_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/123456789012/claims
 CLAIM_STATE_MACHINE_ARN=arn:aws:states:us-east-1:123456789012:stateMachine:claims-pipeline
+CLAIM_MLLM_MODEL_ID=us.anthropic.claude-sonnet-4-20250514-v1:0
+CLAIM_LLM_MODEL_ID=us.anthropic.claude-sonnet-4-20250514-v1:0
+CLAIM_REVIEW_CONFIDENCE=0.75
 ```
 
 No source file changes are required — only these variables.
@@ -41,7 +45,7 @@ No source file changes are required — only these variables.
 `stepfunctions/claims.asl.json` defines the same step order as `LocalWorkflow.run_claim`:
 
 ```
-ParseClaim → DetectDamage → SummarizeClaim → PersistResult → Done
+ParseClaim → AssessDamage → AdjudicateClaim → PersistResult → Done
                                      ↘ Fail (Catch)
 ```
 
@@ -50,26 +54,29 @@ Each `Task` state invokes a Lambda (or ECS task) that reuses the same
 
 ```json
 {
-  "Comment": "Claims assessment pipeline — mirrors LocalWorkflow.run_claim",
+  "Comment": "Claims assessment pipeline - mirrors LocalWorkflow.run_claim step order",
   "StartAt": "ParseClaim",
   "States": {
     "ParseClaim": {
       "Type": "Task",
       "Resource": "${ParseClaimLambdaArn}",
-      "Next": "DetectDamage",
-      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "Fail" }]
+      "TimeoutSeconds": 300,
+      "Next": "AssessDamage",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Fail" }]
     },
-    "DetectDamage": {
+    "AssessDamage": {
       "Type": "Task",
-      "Resource": "${DetectDamageLambdaArn}",
-      "Next": "SummarizeClaim",
-      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "Fail" }]
+      "Resource": "${AssessDamageLambdaArn}",
+      "TimeoutSeconds": 900,
+      "Next": "AdjudicateClaim",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Fail" }]
     },
-    "SummarizeClaim": {
+    "AdjudicateClaim": {
       "Type": "Task",
-      "Resource": "${SummarizeClaimLambdaArn}",
+      "Resource": "${AdjudicateClaimLambdaArn}",
+      "TimeoutSeconds": 300,
       "Next": "PersistResult",
-      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "Fail" }]
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Fail" }]
     },
     "PersistResult": {
       "Type": "Task",
@@ -90,9 +97,9 @@ Each `Task` state invokes a Lambda (or ECS task) that reuses the same
 - **API/Lambda compute:** `s3:GetObject`, `s3:PutObject` on `claims/*` in the bucket;
   `sqs:SendMessage`, `sqs:ReceiveMessage`, `sqs:DeleteMessage` on the queue;
   `states:StartExecution` on the state machine; `rds-db:connect`.
-- **Step Functions role:** `lambda:InvokeFunction` on the four task Lambdas.
-- **SageMaker (phase 2):** `sagemaker:InvokeEndpoint` on the endpoint; `sagemaker:CreateTrainingJob`
-  plus S3 read/write for the training job role.
+- **Assessment/Adjudication Lambdas:** `bedrock:InvokeModel` on the two model ids (or their
+  inference profiles) only.
+- **Step Functions role:** `lambda:InvokeFunction` on the task Lambdas.
 
 ## 5. Observability
 
@@ -100,7 +107,7 @@ Each `Task` state invokes a Lambda (or ECS task) that reuses the same
 |---|---|---|
 | Logs | stdout | CloudWatch Logs (structured JSON) |
 | Pipeline failures | `processing_jobs.error` | same + Step Functions execution history |
-| Model drift | not implemented | SageMaker Model Monitor → CloudWatch alarm → retrain trigger |
+| Model quality | `scripts/run_evals.py` output | scheduled eval job → CloudWatch metric |
 | Saturation | n/a | Lambda concurrency, SQS `ApproximateAgeOfOldestMessage` alarm |
 
 ## 6. Local vs AWS behaviour parity
@@ -108,10 +115,11 @@ Each `Task` state invokes a Lambda (or ECS task) that reuses the same
 | Aspect | Local | AWS | Same contract? |
 |---|---|---|---|
 | Claim id | UUID string | UUID string | yes |
-| Image key | `claims/{id}/{i}_{hex}_{name}` | identical | yes |
+| Evidence key | `claims/{id}/{i}_{hex}_{name}` | identical | yes |
 | Execution id | `local-{claim_id}` | Step Functions ARN | opaque string, yes |
-| Status values | received/processing/assessed/failed | same | yes |
+| Status values | received/processing/assessed/needs_review/approved/denied/escalated/failed | same | yes |
 | Job states | queued/running/succeeded/failed | same | yes |
+| Structured output | Pydantic validation | Pydantic validation + Bedrock tool schema | yes |
 
 ## 7. What is *not* production-ready
 

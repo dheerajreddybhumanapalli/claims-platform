@@ -2,7 +2,7 @@
 
 # Claims Platform
 
-**AI-powered insurance claims assessment — hybrid YOLOv8 + ViT damage detection, automated claim summaries, and an AWS-ready serverless pipeline.**
+**Two-stage MLLM + LLM insurance claims assessment on Amazon Bedrock — structured damage findings, fraud cross-checks, and confidence-based human review.**
 
 [![Python](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com/)
@@ -14,53 +14,53 @@
 
 ---
 
-## Screenshots
-
-| Intake dashboard | Claim detail |
-|---|---|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Claim detail](docs/screenshots/claim-detail.png) |
-
-| Interactive API docs (OpenAPI 3.1) |
-|---|
-| ![API docs](docs/screenshots/api-docs.png) |
-
----
-
 ## What this is
 
 An end-to-end claims handling system for insurance carriers. A claimant (or adjuster)
-submits a claim with photos; the platform automatically detects damaged regions, scores
-severity, correlates the visual evidence with the adjuster's notes, and produces a claim
-summary plus a reviewer report — then exposes all of it through a REST API and a web UI.
+submits a claim with photos, PDFs and free-text adjuster notes. The platform then:
+
+1. **Assesses the evidence with a multimodal model (MLLM).** It returns a structured
+   `DamageAssessment`: damaged parts, per-part severity, confidence, and a repair-cost
+   range — not free text that has to be re-parsed.
+2. **Adjudicates with a second LLM.** It compares the assessment against the adjuster's
+   notes, flags genuine contradictions (notes that deny visible damage, loss-type
+   mismatches, implausible costs, prior-claim language), and returns a `ClaimDecision`
+   with fraud signals, fraud risk and an approve/review/escalate recommendation.
+3. **Routes uncertainty to a human.** Claims are auto-approved only when the decision is
+   confident and low-risk; everything else lands in `needs_review` with a review endpoint
+   and UI controls.
 
 The same codebase runs in two modes with **zero code changes**:
 
-| Mode | Blob store | Queue | Workflow | Model host |
+| Mode | Evidence store | Queue | Workflow | Model host |
 |---|---|---|---|---|
-| `local` (default) | filesystem | in-memory | in-process threads | local CPU (CLIP) |
-| `aws` | S3 | SQS | Step Functions | SageMaker endpoints |
+| `local` (default) | filesystem | in-memory | in-process threads | deterministic offline adapters |
+| `aws` | S3 | SQS | Step Functions | Amazon Bedrock (MLLM + LLM) |
 
 Every AWS service sits behind a Python `Protocol`. Flip one environment variable
-(`CLAIM_BACKEND=aws`, `CLAIM_QUEUE_BACKEND=sqs`, …) and the adapter swaps. That is the
-entire reason this project is structured as ports-and-adapters rather than a monolith.
+(`CLAIM_BACKEND=aws`, `CLAIM_ASSESSMENT_BACKEND=bedrock`, …) and the adapter swaps. That is
+the entire reason this project is structured as ports-and-adapters rather than a monolith.
 
 ---
 
 ## Highlights
 
-- **Hybrid damage detection.** Region proposals from YOLOv8 (or a deterministic tiling
-  grid when no fine-tuned weights exist) + **CLIP ViT zero-shot severity scoring** per crop.
-  Real pretrained inference on CPU — no training run required to get value.
-- **Multimodal claim reasoning.** Vision detections are correlated with free-text adjuster
-  notes to produce a severity roll-up, a risk score, and a reviewer recommendation.
-- **Automated summaries.** Deterministic extractive summarizer by default (offline, no API
-  key); optional OpenAI refiner that degrades gracefully to the extractive path.
-- **Serverless-shaped pipeline.** Parse → detect → summarize → persist, modelled as a state
-  machine. `LocalWorkflow` and `StepFunctionsWorkflow` satisfy the same interface.
+- **Structured outputs, one schema.** The Pydantic models generate the Bedrock tool
+  `inputSchema` *and* validate the model's `toolUse.input`. Malformed output triggers one
+  repair attempt with the validation error fed back as an error tool result.
+- **Two stages, two jobs.** Stage 1 reads pixels/PDFs; stage 2 reads the assessment plus
+  adjuster notes. Neither stage guesses the other's job.
+- **Fraud cross-check, not a black box.** Every decision carries typed fraud signals
+  (`notes_understate_damage`, `loss_type_mismatch`, `implausible_cost`, …) with a risk
+  level and a human-readable detail string.
+- **Confidence-based human-in-the-loop.** `CLAIM_REVIEW_CONFIDENCE` decides when a claim
+  needs a person; `POST /claims/{id}/review` records the adjuster's call.
+- **Automated LLM evals.** `scripts/run_evals.py` scores schema validity, severity
+  accuracy, part recall and cost error on labelled examples.
 - **Event-driven intake.** Claims are queued and processed by a background worker; the API
-  returns `202 Accepted` immediately and callers poll `/claims/{id}/status`.
-- **Tested without a cloud account.** S3 and SQS adapters are verified against
-  [moto](https://github.com/getmoto/moto); the whole suite runs offline.
+  returns `202 Accepted` and callers poll `/claims/{id}/status`.
+- **Tested without a cloud account.** The default suite is fully offline; S3/SQS adapters
+  are verified against [moto](https://github.com/getmoto/moto).
 - **Recruiter-readable.** Typed, documented, linted, CI-green, with an architecture doc.
 
 ---
@@ -80,24 +80,30 @@ uv run uvicorn claims.api.main:app --reload
 Open **http://127.0.0.1:8000/** — you get the intake UI. Interactive API docs at
 **http://127.0.0.1:8000/docs**.
 
-> First assessment downloads the CLIP model (~600 MB) into `data/hf`. Set
-> `CLAIM_VISION_BACKEND=mock` to skip the download entirely and use a deterministic
-> detector (useful for demos and CI).
+> The default configuration is fully offline and deterministic: no AWS account, no model
+> download, no API key. To use Bedrock, set `CLAIM_ASSESSMENT_BACKEND=bedrock` and
+> `CLAIM_ADJUDICATOR_BACKEND=bedrock` (plus model ids) in `.env`.
 
-### Try it in three commands
+### Try it in four commands
 
 ```bash
-# 1. create a claim with a photo
+# 1. create a claim with a photo or PDF
 curl -s -X POST http://127.0.0.1:8000/claims \
   -F claim_number=CLM-1001 -F claimant_name=Jane -F policy_number=P-88 \
   -F loss_type=hail -F incident_date=2026-02-14 \
+  -F adjuster_notes="Hail hits across the roof." \
   -F images=@/path/to/roof.jpg
 
 # 2. queue it for assessment
 curl -s -X POST http://127.0.0.1:8000/claims/<CLAIM_ID>/process
 
-# 3. read the result
+# 3. read the structured result
 curl -s http://127.0.0.1:8000/claims/<CLAIM_ID> | python -m json.tool
+
+# 4. if it was routed to a human, record the decision
+curl -s -X POST http://127.0.0.1:8000/claims/<CLAIM_ID>/review \
+  -H 'Content-Type: application/json' \
+  -d '{"decision":"approve","reviewer":"Dana","notes":"Photos match."}'
 ```
 
 ---
@@ -109,6 +115,7 @@ curl -s http://127.0.0.1:8000/claims/<CLAIM_ID> | python -m json.tool
    HTTP  ───────▶│  FastAPI  (api/)             │
                  │  POST /claims                │
                  │  POST /claims/{id}/process   │
+                 │  POST /claims/{id}/review    │
                  │  GET  /claims/{id}           │
                  └───────┬──────────────┬───────┘
                          │              │
@@ -119,9 +126,9 @@ curl -s http://127.0.0.1:8000/claims/<CLAIM_ID> | python -m json.tool
                          │              │
                   ┌──────▼──────────────▼───────────────────────────┐
                   │ Workflow (pipeline/)                            │
-                  │  1. detect    → HybridDetector                  │
-                  │  2. summarize → ExtractiveSummarizer | OpenAI   │
-                  │  3. persist   → SQLAlchemy (SQLite | RDS)       │
+                  │  1. assess     → DamageAssessor (MLLM)          │
+                  │  2. adjudicate → ClaimAdjudicator (LLM)         │
+                  │  3. route      → assessed | needs_review        │
                   │  local: threads   |   aws: Step Functions       │
                   └─────────────────────────────────────────────────┘
 ```
@@ -138,8 +145,7 @@ claims-platform/
 ├── src/claims/
 │   ├── api/            FastAPI app, routers, dependency container
 │   ├── pipeline/       steps, LocalWorkflow, StepFunctionsWorkflow
-│   ├── vision/         Region/Detection types, proposers, CLIP scorer, hybrid detector
-│   ├── nlp/            summarizer port + extractive / OpenAI adapters
+│   ├── assessment/     Pydantic contracts, offline + Bedrock adapters, eval harness
 │   ├── storage/        BlobStore port + local / S3 adapters
 │   ├── queue/          ClaimQueue port + memory / SQS adapters
 │   ├── ui/             server-rendered intake page (Jinja2 + vanilla JS)
@@ -148,7 +154,7 @@ claims-platform/
 │   ├── models.py       SQLAlchemy models
 │   └── schemas.py      Pydantic response models
 ├── tests/              offline test suite (moto for AWS adapters)
-├── scripts/            train_yolo.py, smoke_e2e.py
+├── scripts/            smoke_e2e.py, run_evals.py
 ├── infra/              AWS mapping, Step Functions ASL, CDK notes
 ├── docs/               architecture, API reference, development guide
 └── .github/workflows/  CI: lint + test on Python 3.12
@@ -159,22 +165,24 @@ claims-platform/
 ## Testing
 
 ```bash
-uv run pytest              # full offline suite (no model downloads)
-uv run pytest -m slow      # real CLIP inference + end-to-end smoke
+uv run pytest              # full offline suite (no AWS, no downloads)
+uv run pytest -m live      # tests that call Amazon Bedrock (needs credentials)
 uv run ruff check .        # lint
 ```
 
 | Layer | Test file | What it proves |
 |---|---|---|
-| Config | `tests/test_config.py` | env-driven local/aws switching |
-| Database | `tests/test_models.py` | relationships, cascades, defaults |
+| Config | `tests/test_config.py` | env-driven local/aws + offline/bedrock switching |
+| Database | `tests/test_models.py` | relationships, cascades, assessment fields |
 | Storage | `tests/test_storage_local.py`, `test_storage_s3.py` | local ↔ S3 parity (moto) |
 | Queue | `tests/test_queue.py` | memory ↔ SQS parity (moto) |
-| Vision | `test_vision_mock.py`, `test_proposals.py`, `test_clip_scorer.py`, `test_hybrid.py` | deterministic core + real CLIP |
-| NLP | `test_summarizer.py`, `test_openai_refiner.py` | offline default, graceful fallback |
-| Pipeline | `test_pipeline.py` | happy path + failure path, job states |
+| Contracts | `test_assessment_contract.py` | schema, severity roll-up, cost roll-up, computed fields |
+| Offline adapters | `test_offline_adapters.py` | deterministic assessment + fraud rules |
+| Bedrock adapters | `test_bedrock_adapter.py` | forced tool schema, image/PDF blocks, repair loop |
+| Evals | `test_evals.py` | metric maths (schema validity, recall, cost error) |
+| Pipeline | `test_pipeline.py` | happy path, PDF, failure paths, review routing |
 | Workflow | `test_stepfunctions.py` | Step Functions execution start (moto) |
-| API | `test_api.py` | 201 / 409 / 404 / 202, polling to `assessed`, UI render |
+| API | `test_api.py` | 201 / 409 / 404 / 202, review endpoint, polling, UI render |
 
 ---
 
@@ -183,6 +191,14 @@ uv run ruff check .        # lint
 All settings are environment variables prefixed with `CLAIM_`. See
 [`.env.example`](.env.example) for the annotated list. The defaults run the whole system
 locally with no configuration at all.
+
+The knobs you will most often flip:
+
+```bash
+CLAIM_ASSESSMENT_BACKEND=bedrock    # stage 1 MLLM
+CLAIM_ADJUDICATOR_BACKEND=bedrock   # stage 2 LLM
+CLAIM_REVIEW_CONFIDENCE=0.75        # below this, a human reviews the claim
+```
 
 ---
 
@@ -205,17 +221,15 @@ locally with no configuration at all.
 This repository is a **production-shaped reference implementation**, not a claim of
 production benchmarks. Specifically:
 
-- Damage detection uses **CLIP zero-shot severity** (real inference, untrained proxy) plus
-  **tiling proposals** by default. The screenshots in this README are real CLIP output —
-  `hybrid(TilingProposer+ClipSeverityScorer)` at 0.89–0.92 confidence — not mock data.
-  COCO-pretrained YOLOv8 cannot recognise roof or window damage, so YOLO is opt-in and
-  requires fine-tuned weights — `scripts/train_yolo.py` is the path to that, and no accuracy
-  number is claimed until it has been run on a labelled set.
-- The AWS adapters are **fully implemented and moto-tested**, but were not executed against a
-  live AWS account in this repository.
+- No accuracy percentage is claimed. The Bedrock path is implemented and unit-tested with
+  an injected client, but was not executed against a live AWS account in this repository.
+  `scripts/run_evals.py` reports metrics on two labelled examples only.
+- The default adapters are deterministic and rule-based so the API, pipeline and tests are
+  reproducible offline. They are not a substitute for a real MLLM.
+- The AWS adapters are **fully implemented and moto-tested**, but were not executed against
+  a live AWS account here.
 - Local persistence is SQLite; the RDS PostgreSQL path is a connection-string change.
-- The demo photo is synthetic (generated placeholder), so the detections are real inference
-  on a non-photographic image — included to show the pipeline, not to demonstrate accuracy.
+- No authentication or RBAC yet — the API is open by design for local development.
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the phase-2 list.
 
