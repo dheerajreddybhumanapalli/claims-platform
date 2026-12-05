@@ -5,38 +5,41 @@ Set these in the browser: GitHub → repo → **About** (gear icon) and **Settin
 ## Description (About → Description)
 
 ```
-AI-powered insurance claims assessment: hybrid YOLOv8 + ViT damage detection, automated claim summaries, and an AWS-ready serverless pipeline (S3/SQS/Step Functions/SageMaker) behind ports-and-adapters.
+Two-stage MLLM + LLM insurance claims assessment on Amazon Bedrock: Pydantic structured damage findings, fraud cross-checks against adjuster notes, and confidence-based human review. FastAPI + Step Functions + SQS behind ports-and-adapters.
 ```
 
 Short variant if the field feels tight (GitHub allows ~350 chars):
 
 ```
-AI claims assessment platform — hybrid YOLOv8 + ViT damage detection, LLM claim summaries, and a local/AWS-swappable serverless pipeline. FastAPI + SageMaker + Step Functions.
+Two-stage MLLM + LLM claims assessment on Amazon Bedrock — structured damage findings, fraud cross-checks, human-in-the-loop review. FastAPI, Step Functions, SQS.
 ```
 
 ## Topics (About → Topics)
 
 ```
 fastapi
-computer-vision
-yolo
-vit
-clip
+bedrock
+mllm
 llm
+pydantic
+structured-outputs
 insurance
 claims
+fraud-detection
+human-in-the-loop
+llm-evals
 aws
-sagemaker
 step-functions
+sqs
 serverless
-mlops
 python-312
 ports-and-adapters
 ```
 
 ## Social preview (Settings → General → Social preview)
 
-Upload `docs/screenshots/dashboard.png`. It renders at 1280×640 in link unfurls.
+Add a fresh screenshot of the intake dashboard after the next UI change; it renders at
+1280×640 in link unfurls. The previous screenshots were removed with the YOLO/CLIP UI.
 
 ## README badge already wired
 
