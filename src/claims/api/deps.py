@@ -9,12 +9,11 @@ _container = None
 
 
 def _build_container() -> dict:
+    from claims.assessment import build_adjudicator, build_assessor
     from claims.db import init_db, make_engine, make_session_factory
-    from claims.nlp import build_summarizer
     from claims.pipeline.stepfunctions import build_workflow
     from claims.queue import build_queue
     from claims.storage import build_blob_store
-    from claims.vision import build_detector
 
     s = get_settings()
     engine = make_engine(s.database_url)
@@ -22,14 +21,14 @@ def _build_container() -> dict:
     factory = make_session_factory(engine)
     store = build_blob_store(s)
     queue = build_queue(s)
-    detector = build_detector(s)
-    summarizer = build_summarizer(s)
+    assessor = build_assessor(s)
+    adjudicator = build_adjudicator(s)
     workflow = build_workflow(
         s,
         session_factory=factory,
         store=store,
-        detector=detector,
-        summarizer=summarizer,
+        assessor=assessor,
+        adjudicator=adjudicator,
         queue=queue,
     )
     return {

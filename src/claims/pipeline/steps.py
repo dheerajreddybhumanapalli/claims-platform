@@ -4,51 +4,98 @@ from io import BytesIO
 
 from PIL import Image
 
-from ..models import Claim, ClaimSummary, DamageDetection
+from ..assessment.base import (
+    RISK_BY_SEVERITY,
+    ClaimDecision,
+    DamageAssessment,
+    DocumentPayload,
+)
+from ..models import Claim, ClaimSummary, DamageFinding
 
-RISK_BY_SEVERITY = {"none": 0.0, "minor": 0.25, "moderate": 0.5, "severe": 1.0}
 
+def step_assess(session, claim: Claim, store, assessor) -> DamageAssessment:
+    """Run the stage-1 MLLM over every submitted document and persist findings.
 
-def step_detect(session, claim: Claim, store, detector) -> int:
-    """Run the detector over every image of ``claim``; persist detections.
-
-    Returns the number of detections written. Raises on unreadable image data so
-    the caller can mark the claim failed.
+    Returns the validated assessment so stage 2 can use it without re-reading the
+    database. Raises on unreadable evidence so the caller can mark the claim failed.
     """
-    n = 0
-    for img_row in list(claim.images):
-        raw = store.get(img_row.storage_key)
-        image = Image.open(BytesIO(raw)).convert("RGB")
-        img_row.width, img_row.height = image.size
-        for det in detector.detect(image):
-            session.add(
-                DamageDetection(
-                    claim_id=claim.id,
-                    image_id=img_row.id,
-                    label=det.label,
-                    confidence=det.confidence,
-                    severity=det.severity,
-                    bbox=det.bbox.as_dict(),
-                    model=det.model,
-                )
+    documents: list[DocumentPayload] = []
+    for image_row in list(claim.images):
+        raw = store.get(image_row.storage_key)
+        _validate_evidence(image_row, raw)
+        documents.append(
+            DocumentPayload(
+                filename=image_row.filename,
+                content_type=image_row.content_type,
+                data=raw,
             )
-            n += 1
-    session.commit()
-    return n
-
-
-def step_summarize(session, claim: Claim, summarizer) -> None:
-    """Generate the summary/report and set the claim's risk score."""
-    from ..vision.base import overall_severity
-
-    res = summarizer.summarize(claim)
-    session.add(
-        ClaimSummary(
-            claim_id=claim.id,
-            summary_text=res.summary_text,
-            reviewer_report=res.reviewer_report,
-            model=res.model,
         )
-    )
-    claim.risk_score = RISK_BY_SEVERITY.get(overall_severity(list(claim.detections)), 0.0)
+
+    assessment = assessor.assess(claim, documents)
+
+    # A retried execution must not duplicate findings from the previous attempt.
+    session.query(DamageFinding).filter(DamageFinding.claim_id == claim.id).delete()
+    for part in assessment.damaged_parts:
+        session.add(
+            DamageFinding(
+                claim_id=claim.id,
+                part=part.part,
+                damage_type=part.damage_type,
+                severity=part.severity.value,
+                confidence=part.confidence,
+                description=part.description,
+                repair_cost_low=part.repair_cost_low,
+                repair_cost_high=part.repair_cost_high,
+                model=assessor.model,
+            )
+        )
+
+    claim.assessment_confidence = assessment.confidence
+    claim.estimated_cost_low = assessment.total_repair_cost_low
+    claim.estimated_cost_high = assessment.total_repair_cost_high
+    claim.risk_score = RISK_BY_SEVERITY[assessment.overall_severity.value]
     session.commit()
+    return assessment
+
+
+def step_adjudicate(
+    session, claim: Claim, assessment: DamageAssessment, adjudicator
+) -> ClaimDecision:
+    """Run the stage-2 LLM, persist the decision, and set the claim's fraud risk."""
+    decision = adjudicator.adjudicate(claim, assessment)
+
+    summary = session.query(ClaimSummary).filter(ClaimSummary.claim_id == claim.id).one_or_none()
+    if summary is None:
+        summary = ClaimSummary(claim_id=claim.id)
+        session.add(summary)
+    summary.summary_text = decision.summary
+    summary.reviewer_report = decision.reviewer_report
+    summary.fraud_risk = decision.fraud_risk.value
+    summary.recommendation = decision.recommendation.value
+    summary.confidence = decision.confidence
+    summary.fraud_signals = [signal.model_dump(mode="json") for signal in decision.fraud_signals]
+    summary.model = adjudicator.model
+
+    claim.fraud_risk = decision.fraud_risk.value
+    claim.status = "assessed"
+    session.commit()
+    return decision
+
+
+def _validate_evidence(image_row, raw: bytes) -> None:
+    """Reject unreadable or unsupported evidence before spending a model call."""
+    content_type = (image_row.content_type or "").split(";")[0].strip().lower()
+    if content_type.startswith("image/"):
+        try:
+            with Image.open(BytesIO(raw)) as probe:
+                probe.verify()
+            with Image.open(BytesIO(raw)) as image:
+                image_row.width, image_row.height = image.size
+        except Exception as exc:  # noqa: BLE001 - normalize PIL errors
+            raise ValueError(f"{image_row.filename}: unreadable image") from exc
+        return
+    if content_type == "application/pdf":
+        if not raw.startswith(b"%PDF"):
+            raise ValueError(f"{image_row.filename}: not a PDF")
+        return
+    raise ValueError(f"{image_row.filename}: unsupported evidence type {content_type!r}")

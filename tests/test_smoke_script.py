@@ -3,26 +3,35 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 
-pytestmark = pytest.mark.slow
-
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "smoke_e2e.py"
-
-
-def test_smoke_script_emits_valid_json():
-    out = subprocess.run(
-        [sys.executable, str(SCRIPT)],
+def test_smoke_script_runs_offline():
+    repo = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "scripts/smoke_e2e.py"],
+        cwd=repo,
         capture_output=True,
         text=True,
-        timeout=1200,
+        timeout=120,
     )
-    assert out.returncode == 0, out.stderr
-    payload = json.loads(out.stdout.strip().splitlines()[-1])
-    assert payload["regions"] >= 1
-    assert payload["overall_severity"] in {"none", "minor", "moderate", "severe"}
-    assert payload["detections"], "expected at least one detection"
-    for det in payload["detections"]:
-        assert det["severity"] in {"none", "minor", "moderate", "severe"}
-        assert 0.0 <= det["confidence"] <= 1.0
-        assert set(det["bbox"]) == {"x1", "y1", "x2", "y2"}
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "assessed"
+    assert len(payload["findings"]) == 3
+    assert payload["fraud_risk"] == "low"
+    assert payload["estimated_cost_low"] > 0
+
+
+def test_eval_script_runs_offline():
+    repo = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "scripts/run_evals.py"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["cases"] == 2
+    assert report["schema_valid_rate"] == 1.0
+    assert report["mean_cost_error_pct"] < 0.1

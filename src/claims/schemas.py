@@ -14,14 +14,17 @@ class ClaimImageOut(BaseModel):
     height: int | None = None
 
 
-class DetectionOut(BaseModel):
+class FindingOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    label: str
-    confidence: float
+    part: str
+    damage_type: str
     severity: str
-    bbox: dict
+    confidence: float
+    description: str
+    repair_cost_low: float
+    repair_cost_high: float
     model: str
 
 
@@ -30,6 +33,10 @@ class SummaryOut(BaseModel):
 
     summary_text: str
     reviewer_report: str
+    fraud_risk: str
+    recommendation: str
+    confidence: float
+    fraud_signals: list[dict] = []
     model: str
 
 
@@ -45,11 +52,15 @@ class ClaimOut(BaseModel):
     adjuster_notes: str = ""
     status: str
     risk_score: float | None = None
+    assessment_confidence: float | None = None
+    estimated_cost_low: float | None = None
+    estimated_cost_high: float | None = None
+    fraud_risk: str | None = None
     images: list[ClaimImageOut] = []
 
 
 class ClaimDetail(ClaimOut):
-    detections: list[DetectionOut] = []
+    findings: list[FindingOut] = []
     summary: SummaryOut | None = None
 
 

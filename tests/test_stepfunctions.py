@@ -36,8 +36,8 @@ def test_build_workflow_selects_local_by_default():
         Settings(),
         session_factory=None,
         store=None,
-        detector=None,
-        summarizer=None,
+        assessor=None,
+        adjudicator=None,
         queue=None,
     )
     assert isinstance(wf, LocalWorkflow)

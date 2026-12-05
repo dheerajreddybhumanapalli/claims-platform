@@ -1,54 +1,108 @@
-"""Real-model smoke test: tiling proposals + CLIP severity on a synthetic image.
+"""End-to-end smoke test with the offline adapters: create a claim, run the
+pipeline, print the structured assessment as JSON.
 
-Run:  HF_HOME=data/hf uv run python scripts/smoke_e2e.py
+Run: uv run python scripts/smoke_e2e.py
+No AWS credentials, model downloads or network access are required.
 """
 
 import json
-import os
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from PIL import Image, ImageDraw  # noqa: E402
+from PIL import Image  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
 
-from claims.vision.base import overall_severity  # noqa: E402
-from claims.vision.clip_scorer import ClipSeverityScorer  # noqa: E402
-from claims.vision.hybrid import HybridDetector  # noqa: E402
-from claims.vision.proposals import TilingProposer  # noqa: E402
+from claims.assessment.offline import (  # noqa: E402
+    OfflineClaimAdjudicator,
+    OfflineDamageAssessor,
+)
+from claims.db import Base, make_session_factory  # noqa: E402
+from claims.models import Claim, ClaimImage  # noqa: E402
+from claims.pipeline.local import LocalWorkflow  # noqa: E402
+from claims.queue.memory import InMemoryQueue  # noqa: E402
+from claims.storage.local import LocalBlobStore  # noqa: E402
 
 
-def synthetic_image() -> Image.Image:
-    """A simple synthetic scene: two damaged-looking blocks on a light background."""
-    img = Image.new("RGB", (640, 480), (200, 200, 200))
-    d = ImageDraw.Draw(img)
-    d.rectangle([40, 40, 300, 200], fill=(120, 120, 120))
-    d.line([60, 60, 280, 180], fill=(40, 40, 40), width=6)
-    d.rectangle([380, 60, 600, 220], fill=(90, 140, 190))
-    d.line([400, 80, 580, 200], fill=(20, 20, 20), width=4)
-    return img
+def _jpg_bytes() -> bytes:
+    from io import BytesIO
+
+    buf = BytesIO()
+    Image.new("RGB", (640, 480), "white").save(buf, format="JPEG")
+    return buf.getvalue()
 
 
 def main() -> None:
-    os.environ.setdefault("HF_HOME", str(Path("data/hf").resolve()))
-    detector = HybridDetector(TilingProposer(grid=(2, 2)), ClipSeverityScorer())
-    dets = detector.detect(synthetic_image())
-    payload = {
-        "regions": len(dets),
-        "overall_severity": overall_severity(dets),
-        "detections": [
-            {
-                "severity": d.severity,
-                "confidence": d.confidence,
-                "bbox": d.bbox.as_dict(),
-                "model": d.model,
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        engine = create_engine(
+            f"sqlite:///{tmp / 'smoke.db'}", connect_args={"check_same_thread": False}
+        )
+        Base.metadata.create_all(engine)
+        factory = make_session_factory(engine)
+        store = LocalBlobStore(root=tmp)
+        wf = LocalWorkflow(
+            session_factory=factory,
+            store=store,
+            assessor=OfflineDamageAssessor(),
+            adjudicator=OfflineClaimAdjudicator(),
+            queue=InMemoryQueue(),
+        )
+
+        with factory() as s:
+            claim = Claim(
+                claim_number="CLM-SMOKE",
+                claimant_name="Smoke Test",
+                policy_number="P-SMOKE",
+                loss_type="hail",
+                incident_date="2026-05-01",
+                adjuster_notes="Hail hits across the roof and gutters.",
+            )
+            s.add(claim)
+            s.commit()
+            claim_id = claim.id
+            key = store.put(f"claims/{claim_id}/0.jpg", _jpg_bytes(), content_type="image/jpeg")
+            s.add(
+                ClaimImage(
+                    claim_id=claim_id,
+                    storage_key=key,
+                    filename="0.jpg",
+                    content_type="image/jpeg",
+                )
+            )
+            s.commit()
+
+        wf.run_claim(claim_id)
+
+        with factory() as s:
+            got = s.get(Claim, claim_id)
+            payload = {
+                "claim_id": claim_id,
+                "status": got.status,
+                "findings": [
+                    {
+                        "part": f.part,
+                        "severity": f.severity,
+                        "confidence": f.confidence,
+                        "repair_cost_low": f.repair_cost_low,
+                        "repair_cost_high": f.repair_cost_high,
+                    }
+                    for f in got.findings
+                ],
+                "overall_severity": (got.findings[0].severity if got.findings else "none"),
+                "assessment_confidence": got.assessment_confidence,
+                "estimated_cost_low": got.estimated_cost_low,
+                "estimated_cost_high": got.estimated_cost_high,
+                "fraud_risk": got.fraud_risk,
+                "summary": got.summary.summary_text if got.summary else "",
+                "recommendation": (got.summary.recommendation if got.summary else ""),
             }
-            for d in dets
-        ],
-    }
-    for d in dets:
-        print(f"{d.severity:8s} {d.confidence:.3f} {d.bbox.as_dict()}", file=sys.stderr)
+
     print(json.dumps(payload))
+    if payload["status"] == "failed":
+        raise SystemExit("smoke test failed: claim did not reach a completed state")
 
 
 if __name__ == "__main__":

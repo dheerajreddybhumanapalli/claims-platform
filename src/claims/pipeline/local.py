@@ -7,15 +7,15 @@ Same step order and same side effects as the AWS state machine, so swapping
 import threading
 
 from ..models import Claim, ProcessingJob
-from .steps import step_detect, step_summarize
+from .steps import step_adjudicate, step_assess
 
 
 class LocalWorkflow:
-    def __init__(self, session_factory, store, detector, summarizer, queue):
+    def __init__(self, session_factory, store, assessor, adjudicator, queue):
         self.session_factory = session_factory
         self.store = store
-        self.detector = detector
-        self.summarizer = summarizer
+        self.assessor = assessor
+        self.adjudicator = adjudicator
         self.queue = queue
         self._stop = threading.Event()
         self._worker: threading.Thread | None = None
@@ -39,9 +39,9 @@ class LocalWorkflow:
                 claim.status = "processing"
                 session.commit()
 
-                step_detect(session, claim, self.store, self.detector)
+                assessment = step_assess(session, claim, self.store, self.assessor)
                 session.refresh(claim)
-                step_summarize(session, claim, self.summarizer)
+                step_adjudicate(session, claim, assessment, self.adjudicator)
 
                 claim.status = "assessed"
                 job.state = "succeeded"
