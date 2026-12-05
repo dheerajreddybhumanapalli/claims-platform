@@ -22,8 +22,8 @@ def create_app(session_factory=None, store=None, workflow=None, queue=None) -> F
     app = FastAPI(
         title="Claims Platform",
         version="0.1.0",
-        description="AI-powered claims assessment: hybrid YOLOv8 + ViT damage detection "
-        "and automated claim summaries.",
+        description="Two-stage MLLM + LLM claims assessment: structured damage findings, "
+        "fraud cross-checks against adjuster notes, and an AWS-ready serverless pipeline.",
     )
 
     container = {}

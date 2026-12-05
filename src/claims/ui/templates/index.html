@@ -30,6 +30,7 @@
     .s-assessed { background: #14532d; color: #bbf7d0; }
     .s-failed { background: #7f1d1d; color: #fecaca; }
     .s-processing { background: #78350f; color: #fde68a; }
+    .s-review { background: #1e3a8a; color: #bfdbfe; }
     pre { white-space: pre-wrap; word-break: break-word; background: #0b1220; padding: 12px;
           border-radius: 8px; font-size: 13px; color: #cbd5e1; }
     .muted { color: #64748b; font-size: 13px; }
@@ -43,7 +44,7 @@
 <body>
 <header>
   <h1>Claims Platform</h1>
-  <span>AI damage assessment &middot; hybrid YOLOv8 + ViT</span>
+  <span>Two-stage MLLM + LLM assessment &middot; Amazon Bedrock</span>
 </header>
 <main>
   <form id="f">
@@ -60,14 +61,14 @@
     <label>Adjuster notes</label>
     <textarea name="adjuster_notes" rows="3"
       placeholder="Roof hail hits, two windows cracked on the north face."></textarea>
-    <label>Photos</label><input name="images" type="file" accept="image/*" multiple />
+    <label>Photos / PDFs</label><input name="images" type="file" accept="image/*,application/pdf" multiple />
     <button type="submit">Create claim</button>
     <p id="msg" class="muted"></p>
   </form>
   <section>
     <h2>Claims</h2>
     <table id="t">
-      <thead><tr><th>Claim</th><th>Claimant</th><th>Status</th><th>Risk</th><th></th></tr></thead>
+      <thead><tr><th>Claim</th><th>Claimant</th><th>Status</th><th>Fraud</th><th></th></tr></thead>
       <tbody></tbody>
     </table>
     <div id="detail"></div>
