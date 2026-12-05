@@ -7,34 +7,41 @@ You are a hiring manager or engineer evaluating this repo. Read this first, then
 
 | # | File | Why it matters |
 |---|---|---|
-| 1 | `src/claims/vision/hybrid.py` | The core idea: propose regions, then score each crop. 55 lines, no magic. |
-| 2 | `src/claims/pipeline/steps.py` | The whole business process, readable in one screen. |
-| 3 | `src/claims/pipeline/local.py` vs `stepfunctions.py` | Same interface, two execution models. This is the design bet. |
-| 4 | `src/claims/api/routers/claims.py` | Input validation, 201/409/404/202, polling contract. |
-| 5 | `tests/test_pipeline.py` | Happy path *and* failure path, with job state assertions. |
-| 6 | `infra/stepfunctions/claims.asl.json` | The AWS state machine, mirroring the local step order. |
+| 1 | `src/claims/assessment/base.py` | The whole contract: Pydantic models that generate the Bedrock tool schema and validate the response. |
+| 2 | `src/claims/assessment/bedrock.py` | Two stages, one forced-tool helper, one repair attempt. No AWS import at module load. |
+| 3 | `src/claims/pipeline/steps.py` | The business process in one screen: assess, adjudicate, route. |
+| 4 | `src/claims/pipeline/local.py` vs `stepfunctions.py` | Same interface, two execution models. This is the design bet. |
+| 5 | `src/claims/api/routers/claims.py` | 201/409/404/202, the review endpoint, polling contract. |
+| 6 | `tests/test_pipeline.py` | Happy path, PDF path, failure paths and all three review-routing reasons. |
+| 7 | `infra/stepfunctions/claims.asl.json` | The AWS state machine, mirroring the local step order. |
 
 ## What is genuinely implemented
 
-- Real CLIP ViT inference on CPU (`openai/clip-vit-base-patch32`), zero-shot severity.
-- Real YOLOv8 support via `ultralytics`, opt-in because COCO weights cannot detect roof damage.
+- A two-stage Bedrock design: MLLM assessment → LLM adjudication, both with Pydantic
+  structured outputs generated from one schema.
 - Real S3 and SQS adapters, verified against `moto`.
 - Real Step Functions execution start, verified against `moto`.
-- Real FastAPI app: multipart upload, background worker, polling, image serving, HTML UI.
-- Real test suite: 53 offline tests + 3 slow tests that download and run CLIP.
+- Real FastAPI app: multipart upload, background worker, polling, review endpoint, image
+  serving, HTML UI.
+- Real test suite: 73 offline tests, plus `live`-marked tests for Bedrock.
+- A metric harness (`scripts/run_evals.py`) that reports schema validity, severity accuracy,
+  part recall and cost error.
 
 ## What is deliberately NOT claimed
 
-- No accuracy percentage. CLIP zero-shot is an untrained proxy; no labelled set was used.
-- No live AWS run. The adapters are implemented and moto-tested, not executed against an account.
+- No accuracy percentage. The Bedrock path is unit-tested with a fake client; it was not run
+  against a live account here. The eval script reports two labelled examples only.
+- No live AWS run. The adapters are implemented and moto-tested, not executed against an
+  account.
 - No auth, no multi-tenancy, no rate limiting. See `docs/ROADMAP.md`.
 
 ## How to verify in 60 seconds
 
 ```bash
 uv sync
-uv run pytest -q          # 53 passed
+uv run pytest -q          # 73 passed
 uv run ruff check .       # All checks passed
+uv run python scripts/smoke_e2e.py
 ```
 
 ## Design principles visible in the code
@@ -42,7 +49,11 @@ uv run ruff check .       # All checks passed
 1. **Ports and adapters.** Every external dependency is a `Protocol`; flipping an env var
    swaps the implementation. No call site changes.
 2. **Offline by default.** The default configuration needs no API key, no cloud, no download.
-3. **Failure is a first-class state.** Bad image bytes mark the claim `failed` with the error
+3. **One schema, two jobs.** The Bedrock tool schema and the response validator are the same
+   Pydantic model, so the model cannot drift from the contract.
+4. **Failure is a first-class state.** Bad evidence marks the claim `failed` with the error
    recorded on `processing_jobs`, not a 500.
-4. **Honest scope.** The README states what is real and what is a proxy, rather than implying
+5. **Uncertainty goes to a human.** Low confidence or high fraud risk produces
+   `needs_review`, not a silent approval.
+6. **Honest scope.** The README states what is real and what is a proxy, rather than implying
    production benchmarks.

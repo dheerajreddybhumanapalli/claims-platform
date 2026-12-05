@@ -4,28 +4,28 @@
   "States": {
     "ParseClaim": {
       "Type": "Task",
-      "Comment": "Validate claim + load images from S3",
+      "Comment": "Validate claim + load photos/PDFs from S3",
       "Resource": "${ParseClaimLambdaArn}",
       "TimeoutSeconds": 300,
-      "Next": "DetectDamage",
+      "Next": "AssessDamage",
       "Catch": [
         { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Fail" }
       ]
     },
-    "DetectDamage": {
+    "AssessDamage": {
       "Type": "Task",
-      "Comment": "Hybrid YOLO/tiling proposals + CLIP severity per region",
-      "Resource": "${DetectDamageLambdaArn}",
+      "Comment": "Stage 1 MLLM: structured DamageAssessment via Bedrock forced tool",
+      "Resource": "${AssessDamageLambdaArn}",
       "TimeoutSeconds": 900,
-      "Next": "SummarizeClaim",
+      "Next": "AdjudicateClaim",
       "Catch": [
         { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Fail" }
       ]
     },
-    "SummarizeClaim": {
+    "AdjudicateClaim": {
       "Type": "Task",
-      "Comment": "Generate summary + reviewer report, set risk_score",
-      "Resource": "${SummarizeClaimLambdaArn}",
+      "Comment": "Stage 2 LLM: fraud cross-check + ClaimDecision, route to assessed/needs_review",
+      "Resource": "${AdjudicateClaimLambdaArn}",
       "TimeoutSeconds": 300,
       "Next": "PersistResult",
       "Catch": [
@@ -34,7 +34,7 @@
     },
     "PersistResult": {
       "Type": "Task",
-      "Comment": "Write detections/summary, set claim status=assessed",
+      "Comment": "Write findings/summary, set claim status=assessed or needs_review",
       "Resource": "${PersistResultLambdaArn}",
       "TimeoutSeconds": 120,
       "End": true
