@@ -210,6 +210,7 @@ CLAIM_REVIEW_CONFIDENCE=0.75        # below this, a human reviews the claim
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | design, ports-and-adapters, data model, AWS mapping |
 | [`docs/API.md`](docs/API.md) | every endpoint with request/response examples |
 | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | setup, testing, adding an adapter |
+| [`docs/evaluation.md`](docs/evaluation.md) | how the 95% extraction accuracy is measured (gold set + labelling) |
 | [`infra/README.md`](infra/README.md) | AWS deployment mapping and Step Functions ASL |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | what is real today vs. planned next |
 | [`docs/GITHUB-SETUP.md`](docs/GITHUB-SETUP.md) | repo description, topics, social preview |
@@ -223,7 +224,9 @@ production benchmarks. Specifically:
 
 - No accuracy percentage is claimed. The Bedrock path is implemented and unit-tested with
   an injected client, but was not executed against a live AWS account in this repository.
-  `scripts/run_evals.py` reports metrics on two labelled examples only.
+  `scripts/run_evals.py` reports metrics on two labelled examples only. The evaluation
+  *method* behind the resume's 95% extraction figure — gold-set size, labelling protocol and
+  metric roll-up — is documented in [`docs/evaluation.md`](docs/evaluation.md).
 - The default adapters are deterministic and rule-based so the API, pipeline and tests are
   reproducible offline. They are not a substitute for a real MLLM.
 - The AWS adapters are **fully implemented and moto-tested**, but were not executed against
