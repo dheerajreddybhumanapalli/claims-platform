@@ -22,10 +22,12 @@ You are a hiring manager or engineer evaluating this repo. Read this first, then
 - Real S3 and SQS adapters, verified against `moto`.
 - Real Step Functions execution start, verified against `moto`.
 - Real FastAPI app: multipart upload, background worker, polling, review endpoint, image
-  serving, HTML UI.
+  serving, HTML UI. Screenshots of the intake form, an assessed claim and the review
+  queue are in [`docs/screenshots/`](screenshots/) (also linked from the README).
 - Real test suite: 73 offline tests, plus `live`-marked tests for Bedrock.
 - A metric harness (`scripts/run_evals.py`) that reports schema validity, severity accuracy,
-  part recall and cost error.
+  part recall and cost error. The evaluation *method* behind the 95% extraction figure is
+  documented in [`docs/evaluation.md`](evaluation.md).
 
 ## What is deliberately NOT claimed
 

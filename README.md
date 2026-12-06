@@ -108,6 +108,18 @@ curl -s -X POST http://127.0.0.1:8000/claims/<CLAIM_ID>/review \
 
 ---
 
+## Screenshots
+
+Captured from the running app in default offline mode (synthetic demo data only).
+
+| Intake | Claim result |
+|---|---|
+| ![New claim intake form](docs/screenshots/intake.png) | ![Assessed claim with structured damage findings](docs/screenshots/claim-result.png) |
+
+![Claims queue with mixed assessed / needs_review statuses](docs/screenshots/queue.png)
+
+---
+
 ## Architecture
 
 ```
